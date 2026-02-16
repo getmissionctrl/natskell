@@ -7,6 +7,10 @@ import           Lib.Logger
 import           Lib.Parser
 import           Prelude         hiding (drop, length, take)
 
+-- TODO: replace maxBufferSize with max_payload from the server INFO message
+maxBufferSize :: Int
+maxBufferSize = 1048576 -- 1MB, the NATS default max_payload
+
 parser :: (MonadLogger m , MonadIO m)
   => (ByteString -> Either ParserErr (result, ByteString))
   -> ConduitT ByteString result m ()
@@ -23,11 +27,11 @@ parser p = loop ""
       case p bs of
         Left err -> do
           case solveErr err (length bs) of
-            SuggestPull -> if length bs > 4096
+            SuggestPull -> if length bs > maxBufferSize
               then do
               lift . logError $ "overloaded buffer"
-              lift . logDebug $ ("invalid prefix: " ++ show (take 4096 bs))
-              handleChunk (drop 4096 bs)
+              lift . logDebug $ ("invalid prefix: " ++ show (take 256 bs))
+              handleChunk (drop maxBufferSize bs)
               else do
                 lift . logDebug $ "message spans frame, waiting for more data"
                 loop bs

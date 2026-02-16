@@ -183,16 +183,18 @@ msgWithReplyparser = do
   ss
   reply <- subjectParser
   ss
-  integer
-  string "\r\n"
-  return
-    (ParsedMsg $ Msg
-        (pack subj)
-        (pack sid)
-        (Just (pack reply))
-        Nothing
-        Nothing
-    )
+  count <- integer
+  let countInt = toInt . pack $ count
+  if countInt /= 0 then fail "non-zero payload count" else do
+    string "\r\n"
+    return
+      (ParsedMsg $ Msg
+          (pack subj)
+          (pack sid)
+          (Just (pack reply))
+          Nothing
+          Nothing
+      )
 
 msgMinParser :: Parser ParsedMessage
 msgMinParser = do
@@ -202,16 +204,18 @@ msgMinParser = do
   ss
   sid <- alphaNumerics
   ss
-  integer
-  string "\r\n"
-  return
-    (ParsedMsg $ Msg
-        (pack subj)
-        (pack sid)
-        Nothing
-        Nothing
-        Nothing
-    )
+  count <- integer
+  let countInt = toInt . pack $ count
+  if countInt /= 0 then fail "non-zero payload count" else do
+    string "\r\n"
+    return
+      (ParsedMsg $ Msg
+          (pack subj)
+          (pack sid)
+          Nothing
+          Nothing
+          Nothing
+      )
 
 hmsgWithReplyAndPayloadParser = do
   string "HMSG"
@@ -278,19 +282,21 @@ hmsgWithReplyParser = do
   ss
   hcount <- integer
   ss
-  integer
-  string "\r\n"
+  tcount <- integer
   let hcountInt = toInt . pack $ hcount
-  headers <- headersParser (hcountInt - 2) -- ignore the last line break
-  string "\r\n"
-  return
-    (ParsedMsg $ Msg
-        (pack subj)
-        (pack sid)
-        (Just . pack $ reply)
-        Nothing
-        (Just headers)
-    )
+  let tcountInt = toInt . pack $ tcount
+  if tcountInt /= hcountInt then fail "non-zero payload count" else do
+    string "\r\n"
+    headers <- headersParser (hcountInt - 2) -- ignore the last line break
+    string "\r\n"
+    return
+      (ParsedMsg $ Msg
+          (pack subj)
+          (pack sid)
+          (Just . pack $ reply)
+          Nothing
+          (Just headers)
+      )
 
 hmsgMinParser = do
   string "HMSG"
@@ -301,19 +307,21 @@ hmsgMinParser = do
   ss
   hcount <- integer
   ss
-  integer
-  string "\r\n"
+  tcount <- integer
   let hcountInt = toInt . pack $ hcount
-  headers <- headersParser (hcountInt - 2) -- ignore the last line break
-  string "\r\n"
-  return
-    (ParsedMsg $ Msg
-        (pack subj)
-        (pack sid)
-        Nothing
-        Nothing
-        (Just headers)
-    )
+  let tcountInt = toInt . pack $ tcount
+  if tcountInt /= hcountInt then fail "non-zero payload count" else do
+    string "\r\n"
+    headers <- headersParser (hcountInt - 2) -- ignore the last line break
+    string "\r\n"
+    return
+      (ParsedMsg $ Msg
+          (pack subj)
+          (pack sid)
+          Nothing
+          Nothing
+          (Just headers)
+      )
 
 okParser :: Parser ParsedMessage
 okParser = do
