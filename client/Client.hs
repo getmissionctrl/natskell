@@ -11,6 +11,8 @@ module Client (
   publish,
   subscribe,
   unsubscribe,
+  requestSync,
+  RequestError (..),
   ping,
   Client.close,
   withPayload,
@@ -44,6 +46,7 @@ import           Control.Monad
 import           Control.Monad.IO.Class
 import           Crypto.NKey               (signNonce)
 import qualified Data.ByteString           as BS
+import           Data.Time.Clock           (NominalDiffTime)
 import           Data.Map                  (Map, delete, insert, lookup)
 import           Lib.CallOption
 import           Lib.Logger
@@ -216,6 +219,34 @@ publish client subject opts = do
 
   writeToClientQueue client (QueueItem msg)
 
+
+data RequestError = RequestTimeout
+  deriving (Eq, Show)
+
+-- | requestSync sends a request and blocks until a reply is received or the timeout expires.
+requestSync :: Client -> Subject -> Maybe Payload -> Maybe Headers -> NominalDiffTime -> IO (Either RequestError MsgView)
+requestSync client subject mPayload mHeaders timeout = do
+  result <- newEmptyMVar
+  replySubject <- newHash client
+  let replyTo = BS.append "RES." replySubject
+  sid <- request client replyTo (putMVar result . Right)
+  let msg = P.Pub
+        { P.subject = subject
+        , P.payload = mPayload
+        , P.replyTo = Just replyTo
+        , P.headers = mHeaders
+        }
+  writeToClientQueue client (QueueItem msg)
+  timeoutTid <- forkIO $ do
+    threadDelay (ceiling (timeout * 1000000))
+    void $ tryPutMVar result (Left RequestTimeout)
+  r <- takeMVar result
+  killThread timeoutTid
+  case r of
+    Left _  -> do
+      unsubscribe client sid
+      return (Left RequestTimeout)
+    Right v -> return (Right v)
 -- | subscribe is used to subscribe to a subject on the NATS server.
 subscribe :: Client -> Subject -> (MsgView -> IO ()) -> IO SID
 subscribe = subscribe' False

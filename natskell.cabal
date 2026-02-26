@@ -50,11 +50,15 @@ library
     cryptonite >= 0.30,
     memory >= 0.18,
     base64-bytestring >= 1.2,
-    base32 >= 0.4
+    base32 >= 0.4,
+    aeson < 2.3,
+    time >= 1.9
 
   exposed-modules:
     Client
     Crypto.NKey
+    JetStream
+    JetStream.Types
 
   other-modules:
     Types
@@ -161,6 +165,7 @@ test-suite unit-test
     Fixtures
     StreamingSpec
     NKeySpec
+    JetStream.TypesSpec
 
 test-suite fuzz-test
   import:         shared
@@ -196,6 +201,7 @@ test-suite system-test
   other-modules:
       ClientSpec
       AuthSpec
+      JetStreamSpec
   if flag (impure)
     type: exitcode-stdio-1.0
     main-is: Main.hs
