@@ -229,6 +229,7 @@ flag impure
 test-suite integration-tests
   import:         shared
   hs-source-dirs: test/Integration
+  ghc-options:    -threaded
   build-depends:
     natskell,
     test-common,
@@ -240,6 +241,7 @@ test-suite integration-tests
     hspec >= 2.7 && < 2.12
   other-modules:
       ClientSpec
+      JetStreamSpec
   if flag (impure)
     type: exitcode-stdio-1.0
     main-is:              Spec.hs
