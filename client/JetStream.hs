@@ -13,6 +13,7 @@ module JetStream
   , createConsumer
   , deleteConsumer
   , consumerInfo
+  , jsFetch
   , jsAck
   , jsNak
   , jsTerm
@@ -20,18 +21,31 @@ module JetStream
   , JsMsg (..)
   ) where
 
-import           API                    (Client (..), MsgView (..), withHeaders,
-                                         withPayload, withReplyCallback)
+import           API
+    ( Client (..)
+    , MsgView (..)
+    , withHeaders
+    , withPayload
+    , withReplyCallback
+    , withReplyTo
+    )
 import           Control.Concurrent.STM
+import           Control.Exception      (bracket)
 import           Control.Monad          (void)
-import           Data.Aeson             (FromJSON, eitherDecodeStrict, encode,
-                                         object, (.=))
+import           Data.Aeson
+    ( FromJSON
+    , eitherDecodeStrict
+    , encode
+    , object
+    , (.=)
+    )
 import qualified Data.ByteString        as BS
 import qualified Data.ByteString.Char8  as BC
 import qualified Data.ByteString.Lazy   as BSL
 import           Data.Text.Encoding     (decodeUtf8, encodeUtf8)
 import           Data.Time.Clock        (NominalDiffTime)
 import           JetStream.Types
+import           Nuid                   (newNuidIO, nextNuid)
 
 data JetStreamContext = JetStreamContext
                           { jsClient  :: Client
@@ -165,3 +179,51 @@ jsTerm client msg = publish client (jmReplyTo msg) [withPayload "+TERM"]
 
 jsInProgress :: Client -> JsMsg -> IO ()
 jsInProgress client msg = publish client (jmReplyTo msg) [withPayload "+WPI"]
+
+-- | Fetch a batch of messages from a pull consumer. Subscribes to a fresh
+-- inbox, publishes a FetchRequest with that inbox as the explicit reply
+-- subject, and collects up to `batch` messages or until the fetch deadline.
+--
+-- A fetch that reaches its deadline without a full batch returns the messages
+-- collected so far (an empty fetch yields @Right []@, NOT @Left JsTimeout@ — a
+-- timed-out empty pull is a normal result, not an error).
+--
+-- NOTE: only messages carrying a reply (ack) subject are collected; JetStream
+-- terminal status frames (e.g. "no messages"/timeout) are skipped. Idle
+-- heartbeats and other status frames are not yet specifically handled — verify
+-- behaviour against a live JetStream server before relying on this under load.
+jsFetch :: JetStreamContext -> BS.ByteString -> BS.ByteString -> Int -> IO (Either JetStreamError [JsMsg])
+jsFetch ctx stream consumer batch = do
+  let client = jsClient ctx
+  nuid <- newNuidIO
+  let (token, _) = nextNuid nuid
+      inbox = BS.append "_INBOX.jsfetch." token
+      msgNextSubject = BS.intercalate "." [jsPrefix ctx, "CONSUMER.MSG.NEXT", stream, consumer]
+      expiresNs = max 0 (round (realToFrac (jsTimeout ctx) * (1000000000 :: Double)) - 100000000) :: Int
+      req = BSL.toStrict . encode $ object
+              [ "batch" .= batch
+              , "expires" .= expiresNs
+              , "no_wait" .= False
+              ]
+  acc <- newTVarIO []
+  collected <- newTVarIO (0 :: Int)
+  bracket
+    (subscribe client inbox [] $ \mmv -> case mmv of
+        Nothing -> pure ()
+        Just mv -> case replyTo mv of
+          Nothing -> pure ()
+          Just rt -> atomically $ do
+            modifyTVar' acc (JsMsg (subject mv) (payload mv) (headers mv) rt :)
+            modifyTVar' collected (+ 1))
+    (unsubscribe client)
+    (\_ -> do
+        publish client msgNextSubject [withPayload req, withReplyTo inbox]
+        timer <- registerDelay (timeoutMicros (jsTimeout ctx))
+        atomically $
+              (do n <- readTVar collected
+                  if n >= batch then pure () else retry)
+          `orElse`
+              (do expired <- readTVar timer
+                  if expired then pure () else retry)
+        msgs <- readTVarIO acc
+        return (Right (reverse msgs)))
