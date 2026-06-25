@@ -354,32 +354,38 @@ toMsgView msg =
     }
 
 publishClient :: ClientState -> SubscriptionStore -> Msg.Subject -> PublishConfig -> IO ()
-publishClient client store subject (payload, callback, headers) = do
+publishClient client store subject (payload, callback, headers, explicitReplyTo) = do
   runClient client $
     logMessage Debug ("publishing to subject: " ++ show subject)
-  replyTo <- case callback of
+  replyTo <- case explicitReplyTo of
+    -- An explicit replyTo wins over a reply callback: we publish to the given
+    -- subject and do NOT allocate an auto-inbox or register a subscription.
+    Just rt ->
+      pure (Just rt)
     Nothing ->
-      pure Nothing
-    Just replyCallback -> do
-      inbox <- nextInbox client
-      sid <- nextSid client
-      let meta =
-            SubscriptionMeta inbox Nothing True
-      register store sid meta defaultSubscribeConfig replyCallback
-      enqueue client $
-        QueueItem
-          Sub.Sub
-            { Sub.subject = inbox
-            , Sub.queueGroup = Nothing
-            , Sub.sid = sid
-            }
-      enqueue client $
-        QueueItem
-          Unsub.Unsub
-            { Unsub.sid = sid
-            , Unsub.maxMsg = Just 1
-            }
-      pure (Just inbox)
+      case callback of
+        Nothing ->
+          pure Nothing
+        Just replyCallback -> do
+          inbox <- nextInbox client
+          sid <- nextSid client
+          let meta =
+                SubscriptionMeta inbox Nothing True
+          register store sid meta defaultSubscribeConfig replyCallback
+          enqueue client $
+            QueueItem
+              Sub.Sub
+                { Sub.subject = inbox
+                , Sub.queueGroup = Nothing
+                , Sub.sid = sid
+                }
+          enqueue client $
+            QueueItem
+              Unsub.Unsub
+                { Unsub.sid = sid
+                , Unsub.maxMsg = Just 1
+                }
+          pure (Just inbox)
   enqueue client $
     QueueItem
       Pub.Pub

@@ -9,6 +9,7 @@ module API
   , withPayload
   , withReplyCallback
   , withHeaders
+  , withReplyTo
   ) where
 
 import qualified Data.ByteString    as BS
@@ -82,7 +83,7 @@ withSubscriptionExpiry expirySeconds cfg = cfg { expiry = Just expirySeconds }
 -- publish client \"updates\" [withPayload \"hello\"]
 -- @
 withPayload :: Payload -> PublishOption
-withPayload payload (_, callback, headers) = (Just payload, callback, headers)
+withPayload payload (_, callback, headers, replyTo) = (Just payload, callback, headers, replyTo)
 
 -- | withReplyCallback is used to set a callback for a reply to a publish operation.
 -- Default: no reply subscription; publishes are fire-and-forget.
@@ -95,14 +96,14 @@ withPayload payload (_, callback, headers) = (Just payload, callback, headers)
 -- publish client \"service.echo\" [withReplyCallback print]
 -- @
 withReplyCallback :: (Maybe MsgView -> IO ()) -> PublishOption
-withReplyCallback callback (payload, _, headers) =
+withReplyCallback callback (payload, _, headers, replyTo) =
   (payload, Just (callback . fmap (\msg -> MsgView
     { subject = Msg.subject msg
     , sid = Msg.sid msg
     , replyTo = Msg.replyTo msg
     , payload = Msg.payload msg
     , headers = Msg.headers msg
-    })), headers)
+    })), headers, replyTo)
 
 -- | withHeaders is used to set headers for a publish operation.
 -- Default: no headers.
@@ -115,4 +116,11 @@ withReplyCallback callback (payload, _, headers) =
 -- publish client \"updates\" [withHeaders [(\"source\", \"test\")]]
 -- @
 withHeaders :: Headers -> PublishOption
-withHeaders headers (payload, callback, _) = (payload, callback, Just headers)
+withHeaders headers (payload, callback, _, replyTo) = (payload, callback, Just headers, replyTo)
+
+-- | withReplyTo sets an explicit reply subject on a publish. Unlike
+-- withReplyCallback (which allocates an auto-inbox that unsubscribes after one
+-- reply), the caller is responsible for subscribing to this subject. Used for
+-- request patterns that expect more than one reply (e.g. JetStream batch fetch).
+withReplyTo :: Subject -> PublishOption
+withReplyTo replyTo (payload, callback, headers, _) = (payload, callback, headers, Just replyTo)

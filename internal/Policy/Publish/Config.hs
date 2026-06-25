@@ -7,4 +7,5 @@ module Publish.Config
 import qualified Types.Msg as M
 import           Types.Msg (Headers, Payload)
 
-type PublishConfig = (Maybe Payload, Maybe (Maybe M.Msg -> IO ()), Maybe Headers)
+type PublishConfig =
+  (Maybe Payload, Maybe (Maybe M.Msg -> IO ()), Maybe Headers, Maybe M.Subject)
