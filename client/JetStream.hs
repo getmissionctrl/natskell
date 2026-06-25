@@ -73,6 +73,10 @@ timeoutMicros t = round (realToFrac t * (1000000 :: Double))
 
 -- | Blocking request/reply over the public client API. Returns Nothing on
 -- timeout (or if the reply subscription closes without a message).
+--
+-- Note: this blocking path uses 'registerDelay', so every operation built on it
+-- (all 'jsRequest'-based API calls and 'jsFetch') requires the executable to be
+-- built with the threaded RTS (@-threaded@) for timeouts to fire.
 jsRequestSync
   :: Client
   -> BS.ByteString

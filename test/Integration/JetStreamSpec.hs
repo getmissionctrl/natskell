@@ -91,6 +91,14 @@ msgReply subject body =
   BS.concat
     [ "MSG ", subject, " 1 ", C.pack (show (BS.length body)), "\r\n", body, "\r\n" ]
 
+-- NATS MSG-with-reply form: "MSG <subject> <sid> <reply-to> <#bytes>\r\n<payload>\r\n".
+-- jsFetch only collects delivered messages that carry a reply (ack) subject.
+msgReplyWith :: BS.ByteString -> BS.ByteString -> BS.ByteString -> BS.ByteString
+msgReplyWith subject replyToSubj body =
+  BS.concat
+    [ "MSG ", subject, " 1 ", replyToSubj, " "
+    , C.pack (show (BS.length body)), "\r\n", body, "\r\n" ]
+
 spec :: Spec
 spec = do
   describe "JetStream integration (mock server)" $ do
@@ -126,3 +134,39 @@ spec = do
         case result of
           Just (Right ack) -> paSeq ack `shouldBe` 1
           other            -> expectationFailure ("unexpected: " ++ show other)
+    it "jsFetch collects a full batch of delivered messages" . bracket startJsClient stopJsClient $ \(serv, client, _, acc) -> do
+        let ctx = jetStream client
+        resultVar <- newEmptyMVar
+        void . forkIO $ jsFetch ctx "ORDERS" "worker" 2 >>= putMVar resultVar
+        mReply <- awaitReplyTo acc
+        inbox <- maybe (expectationFailure "no fetch PUB" >> error "x") pure mReply
+        sendAll serv (msgReplyWith inbox "$JS.ACK.ORDERS.worker.1.1.1.0.0" "msg-1")
+        sendAll serv (msgReplyWith inbox "$JS.ACK.ORDERS.worker.1.1.2.0.0" "msg-2")
+        result <- timeout 2000000 (takeMVar resultVar)
+        case result of
+          Just (Right msgs) -> do
+            length msgs `shouldBe` 2
+            map jmPayload msgs `shouldBe` [Just "msg-1", Just "msg-2"]
+            map jmReplyTo msgs `shouldBe`
+              [ "$JS.ACK.ORDERS.worker.1.1.1.0.0"
+              , "$JS.ACK.ORDERS.worker.1.1.2.0.0" ]
+          other -> expectationFailure ("unexpected: " ++ show other)
+    it "createStream surfaces an API error as JsApiError" . bracket startJsClient stopJsClient $ \(serv, client, _, acc) -> do
+        let ctx = jetStream client
+            cfg = StreamConfig "ORDERS" ["orders.>"] LimitsPolicy FileStorage 1
+                    Nothing Nothing Nothing Nothing Nothing Nothing
+        resultVar <- newEmptyMVar
+        void . forkIO $ createStream ctx cfg >>= putMVar resultVar
+        mReply <- awaitReplyTo acc
+        reply <- maybe (expectationFailure "no PUB" >> error "x") pure mReply
+        sendAll serv (msgReply reply "{\"type\":\"io.nats.jetstream.api.v1.stream_create_response\",\"error\":{\"code\":400,\"err_code\":10058,\"description\":\"stream name already in use\"}}")
+        result <- timeout 2000000 (takeMVar resultVar)
+        case result of
+          Just (Left (JsApiError e)) -> do
+            aeCode e `shouldBe` 400
+            aeDescription e `shouldBe` "stream name already in use"
+          other -> expectationFailure ("expected JsApiError, got: " ++ show other)
+    it "returns JsTimeout when the server never replies" . bracket startJsClient stopJsClient $ \(_, client, _, _) -> do
+        let ctx = (jetStream client) { jsTimeout = 0.3 }
+        result <- timeout 2000000 (streamInfo ctx "ORDERS")
+        result `shouldBe` Just (Left JsTimeout)
