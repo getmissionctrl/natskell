@@ -50,12 +50,15 @@ library
     natskell-internal,
     stm  >= 2.5 && < 2.6,
     bytestring  >= 0.10 && < 0.13,
+    aeson  >= 2.1 && < 2.3,
+    text (>= 1.2 && < 1.3) || (>= 2.0 && < 2.2),
     heap >= 0.6 && < 1.1,
     time >= 1.9 && < 1.16
 
   exposed-modules:
     API
     Client
+    JetStream.Types
 
   hs-source-dirs:
        client
@@ -179,6 +182,7 @@ test-suite unit-test
     InfoSpec
     PubSpec
     PublishConfigSpec
+    JetStream.TypesSpec
     ConnectSpec
     SubSpec
     UnsubSpec
