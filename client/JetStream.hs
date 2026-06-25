@@ -1,3 +1,4 @@
+{-# LANGUAGE LambdaCase        #-}
 {-# LANGUAGE OverloadedStrings #-}
 
 module JetStream
@@ -31,7 +32,7 @@ import           API
     )
 import           Control.Concurrent.STM
 import           Control.Exception      (bracket)
-import           Control.Monad          (void)
+import           Control.Monad          (unless, void)
 import           Data.Aeson
     ( FromJSON
     , eitherDecodeStrict
@@ -208,7 +209,7 @@ jsFetch ctx stream consumer batch = do
   acc <- newTVarIO []
   collected <- newTVarIO (0 :: Int)
   bracket
-    (subscribe client inbox [] $ \mmv -> case mmv of
+    (subscribe client inbox [] $ \case
         Nothing -> pure ()
         Just mv -> case replyTo mv of
           Nothing -> pure ()
@@ -221,9 +222,9 @@ jsFetch ctx stream consumer batch = do
         timer <- registerDelay (timeoutMicros (jsTimeout ctx))
         atomically $
               (do n <- readTVar collected
-                  if n >= batch then pure () else retry)
+                  unless (n >= batch) retry)
           `orElse`
               (do expired <- readTVar timer
-                  if expired then pure () else retry)
+                  unless expired retry)
         msgs <- readTVarIO acc
         return (Right (reverse msgs)))

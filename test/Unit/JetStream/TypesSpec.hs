@@ -2,7 +2,7 @@
 
 module JetStream.TypesSpec where
 
-import           Data.Aeson      (decodeStrict, eitherDecodeStrict, encode)
+import           Data.Aeson           (decodeStrict, eitherDecodeStrict, encode)
 import qualified Data.ByteString.Lazy as BSL
 import           JetStream.Types
 import           Test.Hspec

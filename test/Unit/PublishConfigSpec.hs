@@ -2,9 +2,9 @@
 
 module PublishConfigSpec where
 
+import           API             (withHeaders, withPayload, withReplyTo)
 import qualified Data.ByteString as BS
-import           API            (withHeaders, withPayload, withReplyTo)
-import           Publish        (defaultPublishConfig)
+import           Publish         (defaultPublishConfig)
 import           Test.Hspec
 
 spec :: Spec
