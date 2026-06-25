@@ -58,6 +58,7 @@ library
   exposed-modules:
     API
     Client
+    JetStream
     JetStream.Types
 
   hs-source-dirs:
